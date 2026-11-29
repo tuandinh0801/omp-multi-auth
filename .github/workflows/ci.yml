@@ -18,6 +18,9 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,5 +33,35 @@ jobs:
           echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
       - name: Run all tests
         run: |
-          omp --version
-          node tests/run-all.mjs --host
+          omp --version | tee test-output.log
+          node tests/run-all.mjs --host 2>&1 | tee -a test-output.log
+      # A failed daily run opens one issue for the maintainer; later failures comment on it while it stays open.
+      - name: Report daily failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          touch test-output.log
+          title="Daily CI failed on the latest omp"
+          failed=$(awk '/^▶  /{buf=""} {buf=buf $0 "\n"} /^✖  /{printf "%s\n", buf}' test-output.log | tail -c 50000)
+          {
+            echo "The daily CI run against the latest omp release failed."
+            echo
+            echo "- Run: $RUN_URL"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- omp: $(omp --version 2>/dev/null || echo 'not installed')"
+            echo "- Result: $(grep -E '^Test summary:' test-output.log || echo 'tests did not finish; see the run log')"
+            echo
+            echo "## Failed suites"
+            echo
+            echo '```'
+            if [ -n "$failed" ]; then echo "$failed"; else tail -n 100 test-output.log; fi
+            echo '```'
+          } > report.md
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file report.md
+          else
+            gh issue create --title "$title" --assignee tuandinh0801 --body-file report.md
+          fi
