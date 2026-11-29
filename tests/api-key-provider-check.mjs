@@ -89,9 +89,9 @@ try {
 	assert.equal(exitCode, 0, rawStderr);
 	assert.doesNotMatch(rawStdout, /"type":"extension_error"/, rawStdout);
 	assert.equal(modelsResponse.command, "get_available_models");
-	assert.equal(modelsResponse.success, true);
+	assert.equal(modelsResponse.success, true, JSON.stringify(modelsResponse));
 	assert.equal(providersResponse.command, "get_login_providers");
-	assert.equal(providersResponse.success, true);
+	assert.equal(providersResponse.success, true, JSON.stringify(providersResponse));
 
 	for (const [provider, baseUrl] of [
 		["openai-2", "https://api.openai.com/v1"],
