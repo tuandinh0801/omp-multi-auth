@@ -14,10 +14,11 @@ try {
 
 	const bootstrap = spawnSync(
 		"omp",
-		["--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp", "--no-session"],
+		["--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp", "--no-session", "--model", "opencode-go/glm-5"],
 		{
 			cwd: root,
-			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+			// Clean environments (CI) have no default model; a dummy OpenCode Go key plus --model lets omp start.
+			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, OPENCODE_API_KEY: "dummy" },
 			input: '{"id":"bootstrap","type":"get_available_models"}\n',
 			encoding: "utf8",
 			maxBuffer: 64 * 1024 * 1024,
@@ -43,13 +44,14 @@ try {
 		"omp",
 		[
 			"--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules",
-			"--no-lsp", "--no-session", "--extension", join(root, "extensions", "multi-auth.ts"),
+			"--no-lsp", "--no-session", "--model", "opencode-go/glm-5", "--extension", join(root, "extensions", "multi-auth.ts"),
 		],
 		{
 			cwd: root,
 			env: {
 				...process.env,
 				PI_CODING_AGENT_DIR: agentDir,
+				OPENCODE_API_KEY: "dummy",
 				MULTI_SUB: "minimax:1,minimax-cn:1",
 			},
 			timeout: 30_000,

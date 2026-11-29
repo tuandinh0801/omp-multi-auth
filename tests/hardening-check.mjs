@@ -16,11 +16,12 @@ try {
 		"omp",
 		[
 			"--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp", "--no-session",
-			"--extension", join(root, "extensions", "multi-auth.ts"),
+			"--model", "opencode-go/glm-5", "--extension", join(root, "extensions", "multi-auth.ts"),
 		],
 		{
 			cwd: root,
-			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+			// Clean environments (CI) have no default model; a dummy OpenCode Go key plus --model lets omp start.
+			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, OPENCODE_API_KEY: "dummy" },
 			input: `${JSON.stringify({ id: "status", type: "prompt", message: "/multi-auth status" })}\n`,
 			encoding: "utf8",
 			timeout: 15_000,

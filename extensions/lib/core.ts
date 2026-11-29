@@ -2,7 +2,7 @@
 import type { ExtensionCommandContext, ExtensionContext, AuthStorage as HostAuthStorage } from "@oh-my-pi/pi-coding-agent";
 import { getBundledModels, type GeneratedProvider } from "@oh-my-pi/pi-catalog";
 import type { Api, Model } from "@oh-my-pi/pi-ai";
-import type { GoogleQuotaAccountSnapshot, CodexUsageSnapshot, OpenCodeGoUsageSnapshot } from "./quota.ts";
+import type { CodexUsageSnapshot, OpenCodeGoUsageSnapshot } from "./quota.ts";
 
 export function getModels(providerId: string): Model<Api>[] {
 	return getBundledModels(providerId as GeneratedProvider) as Model<Api>[];
@@ -182,7 +182,6 @@ export interface QuotaCheckResult {
 	summary: string;
 	details: string[];
 	score: number;
-	googleSnapshot?: GoogleQuotaAccountSnapshot;
 	codexSnapshot?: CodexUsageSnapshot;
 	opencodeGoSnapshot?: OpenCodeGoUsageSnapshot;
 }

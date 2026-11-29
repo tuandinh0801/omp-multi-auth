@@ -5,6 +5,10 @@ on:
     branches: [main]
   push:
     branches: [main]
+  # Daily run against the newest omp release catches upstream breakage between PRs.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,19 +23,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run tests
-        run: npm test
-
       - uses: oven-sh/setup-bun@v2
       - name: Install omp
         run: |
           bun install -g @oh-my-pi/pi-coding-agent@latest
           echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
-      - name: Run host tests
+      - name: Run all tests
         run: |
           omp --version
-          node tests/opencode-go-provider-check.mjs
-          node tests/opencode-go-quota-check.mjs
-          node tests/sub-usage-check.mjs
-      - name: Run base transport host test
-        run: node tests/base-transport-check.mjs
+          node tests/run-all.mjs --host

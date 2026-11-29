@@ -9,9 +9,12 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const agentDir = mkdtempSync(join(tmpdir(), "omp-multi-auth-omp-auth-"));
+// Clean environments (CI) have no default model; a dummy OpenCode Go key plus --model lets omp start.
+const bootstrapModel = ["--model", "opencode-go/glm-5"];
+const ompEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, OPENCODE_API_KEY: "dummy" };
 const ompArgs = [
 	"--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules",
-	"--no-lsp", "--no-session", "--extension", join(root, "extensions", "multi-auth.ts"),
+	"--no-lsp", "--no-session", ...bootstrapModel, "--extension", join(root, "extensions", "multi-auth.ts"),
 ];
 
 try {
@@ -28,10 +31,10 @@ try {
 
 	const bootstrap = spawnSync(
 		"omp",
-		["--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp", "--no-session"],
+		["--mode", "rpc", "--no-extensions", "--no-skills", "--no-rules", "--no-lsp", "--no-session", ...bootstrapModel],
 		{
 			cwd: root,
-			env: { ...process.env, PI_CODING_AGENT_DIR: agentDir },
+			env: ompEnv,
 			input: '{"id":"bootstrap","type":"get_available_models"}\n',
 			encoding: "utf8",
 			maxBuffer: 64 * 1024 * 1024,
@@ -61,7 +64,7 @@ try {
 	const child = spawn(
 		"omp",
 		ompArgs,
-		{ cwd: root, env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: 30_000 },
+		{ cwd: root, env: ompEnv, timeout: 30_000 },
 	);
 	child.stderr.on("data", (chunk) => stderr.push(chunk));
 	const events = [];
@@ -87,7 +90,11 @@ try {
 		return response;
 	};
 	const modelResponse = await send({ id: "models", type: "get_available_models" });
+	// /multi-auth status shows its table in a select dialog; dismiss it so the command ends before stdin closes.
+	const statusDialog = waitFor((event) => event.type === "extension_ui_request" && event.method === "select");
 	const promptResponse = await send({ id: "auth-compat", type: "prompt", message: "/multi-auth status" });
+	const dialog = await statusDialog;
+	child.stdin.write(`${JSON.stringify({ type: "extension_ui_response", id: dialog.id, cancelled: true })}\n`);
 	child.stdin.end();
 	const exitCode = await new Promise((resolve) => child.once("close", resolve));
 	const rawStdout = stdout.join("\n");

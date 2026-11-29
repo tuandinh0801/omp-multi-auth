@@ -8,6 +8,7 @@ import { getAgentDir, type ExtensionAPI, type ProviderConfig, type ProviderModel
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "@oh-my-pi/pi-ai/oauth";
 import { AssistantMessageEventStream, streamSimple, type Api, type AssistantMessageEvent, type Context, type Model, type SimpleStreamOptions, type UsageProvider, type UsageReport } from "@oh-my-pi/pi-ai";
+import { defaultUsageProvider } from "@oh-my-pi/pi-ai/usage/registry";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { fetchCodexModels } from "@oh-my-pi/pi-catalog/discovery/codex";
 import { CODEX_BASE_URL, getCodexAccountId } from "@oh-my-pi/pi-catalog/wire/codex";
@@ -34,9 +35,7 @@ export function getRegisteredProviderApiKey(providerId: string, credentials: OAu
 		case "kimi-code":
 		case "xai-oauth":
 			return credentials.access;
-		case "github-copilot":
-		case "google-gemini-cli":
-		case "google-antigravity": {
+		case "github-copilot": {
 			const registered = credentials as OAuthCredentials & {
 				apiEndpoint?: string;
 				enterpriseUrl?: string;
@@ -193,7 +192,6 @@ export function getGitHubCopilotBaseUrl(token: string | undefined, enterpriseUrl
 // through one shared wrapper, which restores canonical identity only inside
 // transport and puts subscription identity back on emitted assistant messages.
 export const SUB_TRANSPORT_CONFIG: Record<string, { builtinApi: Api | ((modelId: string) => Api); customApiId: string }> = {
-	"google-antigravity": { builtinApi: "google-gemini-cli", customApiId: "google-antigravity-mp" },
 	// pi-ai keys X-Api-Key (anthropic-messages) and x-opencode-session on provider === "opencode-go".
 	"opencode-go": {
 		builtinApi: (modelId) => getModels("opencode-go").find(m => m.id === modelId)?.api ?? "openai-completions",
@@ -201,44 +199,6 @@ export const SUB_TRANSPORT_CONFIG: Record<string, { builtinApi: Api | ((modelId:
 	},
 };
 
-
-const ANTIGRAVITY_ZWSP = "\u200B";
-
-/** Substrings that make up Cloud Code Assist's system-prompt abuse fingerprint
- * (omp #11699, #12655). The live trigger is the `<conventions>` tag plus the
- * `RFC 2119: ...` sentence; breaking any one component defeats it. */
-export const ANTIGRAVITY_FINGERPRINTS = ["RFC 2119", "<conventions>", "</conventions>"] as const;
-
-/** Break Cloud Code Assist's system-prompt fingerprint so it stops masking
- * requests as 429 RESOURCE_EXHAUSTED (omp #11699, #12655). A zero-width space is
- * inserted into each flagged substring: invisible to the model, but it breaks
- * the contiguous literal the upstream WAF matches. Idempotent — a second pass
- * finds no intact substring. Content is otherwise preserved. */
-export function defeatAntigravityFingerprint(text: string): string {
-	let out = text;
-	for (const s of ANTIGRAVITY_FINGERPRINTS) {
-		out = out.split(s).join(s[0] + ANTIGRAVITY_ZWSP + s.slice(1));
-	}
-	return out;
-}
-
-export function rewriteAntigravitySystemInstruction(payload: unknown): unknown {
-	if (!payload || typeof payload !== "object") return payload;
-	const body = payload as Record<string, unknown>;
-	const request = body.request;
-	if (!request || typeof request !== "object") return payload;
-	const req = request as Record<string, unknown>;
-	const sys = req.systemInstruction;
-	if (!sys || typeof sys !== "object") return payload;
-	const sysObj = sys as Record<string, unknown>;
-	if (!Array.isArray(sysObj.parts)) return payload;
-	const parts = sysObj.parts.map(part =>
-		part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
-			? { ...part, text: defeatAntigravityFingerprint((part as { text: string }).text) }
-			: part,
-	);
-	return { ...body, request: { ...req, systemInstruction: { ...sysObj, parts } } };
-}
 
 export type SubscriptionStream = (
 	model: Model<Api>,
@@ -274,14 +234,7 @@ export function createSubscriptionStream(
 		const internalOptions: SimpleStreamOptions = {
 			...(options ?? {}),
 			headers: options?.headers,
-			onPayload: async (payload: unknown) => {
-				const rewritten =
-					canonicalProvider === "google-antigravity"
-						? rewriteAntigravitySystemInstruction(payload)
-						: payload;
-				const replacement = await options?.onPayload?.(rewritten, model);
-				return replacement ?? rewritten;
-			},
+			onPayload: async (payload: unknown) => (await options?.onPayload?.(payload, model)) ?? payload,
 			onSseEvent: options?.onSseEvent
 				? (event: Parameters<NonNullable<SimpleStreamOptions["onSseEvent"]>>[0]) => options.onSseEvent?.(event, model)
 				: undefined,
@@ -380,20 +333,6 @@ export const PROVIDER_TEMPLATES: Record<string, ProviderTemplate> = {
 		},
 	},
 
-	"google-gemini-cli": {
-		displayName: "Google Cloud Code Assist",
-		buildOAuth(index: number) {
-			return flowBackedOAuth("google-gemini-cli", `Google Cloud Code Assist #${index}`);
-		},
-	},
-
-	"google-antigravity": {
-		displayName: "Antigravity",
-		buildOAuth(index: number) {
-			return flowBackedOAuth("google-antigravity", `Antigravity #${index}`);
-		},
-	},
-
 	"kimi-code": {
 		displayName: "Kimi Code",
 		buildOAuth(index: number) {
@@ -423,7 +362,6 @@ for (const spec of API_KEY_PROVIDERS) {
 		buildOAuth: (index: number) => buildApiKeyOAuth(spec.displayName, index, spec.placeholder),
 	};
 }
-
 
 export const SUPPORTED_PROVIDERS = Object.keys(PROVIDER_TEMPLATES);
 
@@ -470,16 +408,11 @@ export function cloneModels(originalProvider: string, index: number): ProviderMo
 // Register a single subscription as a provider
 // ==========================================================================
 
-// pi-ai added the usage registry after 18.1.20, the lowest host this extension
-// supports. A static import would stop the whole extension from loading there,
-// so older hosts load it and their added accounts get no usage report.
-const usageRegistry = await import("@oh-my-pi/pi-ai/usage/registry").catch(() => undefined);
-
 // Built-in usage fetchers only accept their own provider id, so a sub would get no
 // usage report. Probe as the base provider and relabel the report as the sub. The
 // host caches, invalidates and retains the relabeled report under the sub's id.
 function subUsageProvider(baseProvider: string, name: string): UsageProvider | undefined {
-	const base = usageRegistry?.defaultUsageProvider(baseProvider);
+	const base = defaultUsageProvider(baseProvider);
 	if (!base) return undefined;
 	const asSub = (report: UsageReport | null): UsageReport | null =>
 		report && {

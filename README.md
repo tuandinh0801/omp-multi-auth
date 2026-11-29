@@ -2,6 +2,8 @@
 
 Multi-account OAuth login for [omp (Oh My Pi)](https://github.com/can1357/oh-my-pi). Add, authenticate, and switch between multiple accounts per provider. OMP's built-in fallback handles rate-limit retry and model fallback.
 
+Requires the latest omp release. Older omp versions are not supported; a daily CI job tests against the newest omp.
+
 ## Install
 
 ```bash
@@ -75,8 +77,6 @@ Create `.omp/multi-auth.json` in a project to restrict which subscription provid
 | `anthropic` | Anthropic (Claude Pro/Max) |
 | `openai-codex` | ChatGPT Plus/Pro (Codex) |
 | `github-copilot` | GitHub Copilot |
-| `google-gemini-cli` | Google Cloud Code Assist |
-| `google-antigravity` | Antigravity |
 | `kimi-code` | Kimi Code |
 | `xai-oauth` | xAI Grok OAuth |
 | `cursor` | Cursor (browser PKCE OAuth or API key) |
@@ -110,11 +110,11 @@ For `cursor`, `/multi-auth login` prompts for a dashboard API key (`crsr_...`/`c
 
 ## Built-in quotas
 
-Run `/multi-auth limits` to inspect quota and usage information for supported providers. This currently includes built-in quota checks for Codex, Google, and OpenCode Go providers. Results depend on provider availability and authenticated account state.
+Run `/multi-auth limits` to inspect quota and usage information for supported providers. This currently includes built-in quota checks for Codex and OpenCode Go providers. Results depend on provider availability and authenticated account state.
 
 OpenCode Go reports 5-hour, weekly, and monthly windows. The status line and ready/low/blocked state use the tighter of the 5-hour and weekly windows; the monthly window is shown for reference only, because an exhausted month can still serve requests when the account's "Use balance" fallback is on.
 
-Added accounts also report usage to OMP itself, so `/usage`, `omp usage`, and status lines built on OMP's usage reports show each account (for example `anthropic-2`) next to the base provider. This works for every provider OMP has a usage fetcher for, on OMP versions with the usage registry. OMP caches, refreshes and invalidates these reports like any other provider's. Until OMP keeps a registered provider's reports across processes ([can1357/oh-my-pi#20030](https://github.com/can1357/oh-my-pi/pull/20030)), each new OMP process probes each added account once.
+Added accounts also report usage to OMP itself, so `/usage`, `omp usage`, and status lines built on OMP's usage reports show each account (for example `anthropic-2`) next to the base provider. This works for every provider OMP has a usage fetcher for. OMP caches, refreshes and invalidates these reports like any other provider's. Until OMP keeps a registered provider's reports across processes ([can1357/oh-my-pi#20030](https://github.com/can1357/oh-my-pi/pull/20030)), each new OMP process probes each added account once.
 
 ## Configuration files
 
